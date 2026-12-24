@@ -108,6 +108,37 @@ async fn view(request: Request) -> cot::Result<Response> {
 
 Note that any messages that you pass to the [`Error`](struct@cot::Error) structure will only be displayed in debug mode by default. In production, the user will see your custom error pages (which may or may not retrieve the underlying error message, depending on how you implemented them).
 
+## Error pages and middleware
+
+A middleware added with [`RootHandlerBuilder::middleware`](struct@cot::project::RootHandlerBuilder#method.middleware) wraps both your request handlers and the error handler. When a request fails, Cot calls the error handler to build the error page, and that call goes through the middleware again. This is what lets an error page use the session or static files, but it also means that a middleware runs **twice** for a failed request:
+
+* In the first pass, the middleware gets the failure as an error returned by the rest of the stack, not as a response.
+* The second pass starts from the request as it was before any middleware ran, with an empty body. Anything a middleware stored in the request extensions during the first pass is gone.
+* The request of the second pass carries a [`RequestOuterError`](struct@cot::error::handler::RequestOuterError) extension, which is how a middleware can tell the two passes apart.
+* The error page is the response of the second pass, so this is where a middleware can change it, for instance to add headers.
+
+A middleware that should act once per request (counting requests, rate limiting, logging) can skip the second pass:
+
+```rust
+use cot::error::handler::RequestOuterError;
+use cot::middleware::Next;
+use cot::request::Request;
+use cot::response::Response;
+
+async fn count_requests(request: Request, next: Next) -> cot::Result<Response> {
+    let is_error_pass = request.extensions().get::<RequestOuterError>().is_some();
+    if !is_error_pass {
+        // count the request, check a rate limit, etc.
+    }
+
+    next.run(request).await
+}
+```
+
+Alternatively, register it with `main_handler_middleware`, which leaves the error handler alone; such a middleware never sees the error page that is sent to the client. `error_handler_middleware` does the opposite and wraps only the error handler.
+
+The detailed error page of the debug mode is built without the error handler, so no middleware sees it.
+
 ## Summary
 
 In this chapter, you learned how to handle errors in Cot applications. You can create custom error pages, raise errors in your views, and overall provide a better user experience when something goes wrong.

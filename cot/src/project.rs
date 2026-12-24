@@ -504,6 +504,51 @@ where
     /// [`crate::middleware::AuthMiddleware`] so that session handling runs
     /// first.
     ///
+    /// # Error handling
+    ///
+    /// The middleware is added both to the main request handler and to the
+    /// [error handler](Project::error_handler). When a request fails (a
+    /// request handler or a middleware returns an error, no route matches, or
+    /// a panic is caught), Cot runs the error handler to build the error page,
+    /// and that second pass goes through the middleware again. For a failed
+    /// request the middleware therefore runs twice:
+    ///
+    /// * In the first pass, the middleware gets a returned error as an `Err`
+    ///   from the inner service, not as a response.
+    /// * The request of the second pass is the head of the original request as
+    ///   it was before any middleware ran, with an empty body. Extensions that
+    ///   a middleware added in the first pass are not present.
+    /// * The request of the second pass carries a [`RequestOuterError`]
+    ///   extension. This is how a middleware can tell the two passes apart.
+    /// * The error page is the response of the second pass, so this is where a
+    ///   middleware can modify it (for instance, to add headers).
+    ///
+    /// Use [`main_handler_middleware`](Self::main_handler_middleware) or
+    /// [`error_handler_middleware`](Self::error_handler_middleware) to add a
+    /// middleware to only one of the two.
+    ///
+    /// The detailed error page that is displayed in debug mode is built
+    /// without the error handler, so no middleware sees it.
+    ///
+    /// A middleware that should act once per request can skip the second
+    /// pass:
+    ///
+    /// ```
+    /// use cot::error::handler::RequestOuterError;
+    /// use cot::middleware::Next;
+    /// use cot::request::Request;
+    /// use cot::response::Response;
+    ///
+    /// async fn count_requests(request: Request, next: Next) -> cot::Result<Response> {
+    ///     let is_error_pass = request.extensions().get::<RequestOuterError>().is_some();
+    ///     if !is_error_pass {
+    ///         // count the request, check a rate limit, etc.
+    ///     }
+    ///
+    ///     next.run(request).await
+    /// }
+    /// ```
+    ///
     /// # Examples
     ///
     /// ```
@@ -550,9 +595,13 @@ where
     /// Adds middleware only to the main request handler.
     ///
     /// This method is used to add middleware that should only be applied to
-    /// the main request handler, not to the error handler. This is useful when
-    /// you have middleware that should only run for successful requests, such
-    /// as logging middleware that should not interfere with error handling.
+    /// the main request handler, not to the error handler. The middleware runs
+    /// once for every request, including the ones that fail, but it is not
+    /// part of the error handler: it gets a failure as an error returned by
+    /// the inner service and never sees the error page that is sent to the
+    /// client. This is useful for middleware that must not run a second time
+    /// while the error page is built, such as logging middleware. See the
+    /// "Error handling" section of [`middleware`](Self::middleware) for details.
     ///
     /// # Examples
     ///
@@ -600,6 +649,8 @@ where
     /// the error handler, not to the main request handler. This is useful when
     /// you have middleware that should only run when handling errors, such as
     /// error reporting middleware or middleware that modifies error responses.
+    /// See the "Error handling" section of [`middleware`](Self::middleware) for
+    /// what the error handler receives.
     ///
     /// # Examples
     ///
