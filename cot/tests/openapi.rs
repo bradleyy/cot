@@ -259,3 +259,44 @@ async fn no_api_in_params() {
     let body = response.into_body().into_bytes().await.unwrap();
     assert_eq!(body, "Got: 123, test, 42");
 }
+
+#[test]
+fn api_component_schemas_use_openapi_31_dialect() {
+    #[derive(Deserialize, Serialize, schemars::JsonSchema)]
+    struct Inner {
+        maybe: Option<i32>,
+        pair: (i32, String),
+    }
+
+    #[derive(Deserialize, Serialize, schemars::JsonSchema)]
+    struct Outer {
+        inner: Inner,
+        top_maybe: Option<i32>,
+    }
+
+    async fn handler(_data: Json<Outer>) -> cot::Result<Response> {
+        Html::new("test").into_response()
+    }
+
+    let router = Router::with_urls([Route::with_api_handler("/test", api_post(handler))]);
+    let api = serde_json::to_value(router.as_api()).unwrap();
+
+    assert_eq!(api["openapi"], "3.1.0");
+
+    // A schema written inline and one moved to `components` describe an
+    // optional integer the same way.
+    let nullable_integer = serde_json::json!(["integer", "null"]);
+    let inline = &api["paths"]["/test"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        ["properties"];
+    assert_eq!(inline["top_maybe"]["type"], nullable_integer);
+    assert_eq!(inline["inner"]["$ref"], "#/components/schemas/Inner");
+
+    let inner = &api["components"]["schemas"]["Inner"]["properties"];
+    assert_eq!(inner["maybe"]["type"], nullable_integer);
+    // `nullable` is an OpenAPI 3.0 keyword that 3.1 tools ignore.
+    assert!(inner["maybe"].get("nullable").is_none());
+    // A tuple is described with `prefixItems`; `items` must be a single
+    // schema in this dialect.
+    assert!(inner["pair"]["prefixItems"].is_array());
+    assert!(!inner["pair"]["items"].is_array());
+}
