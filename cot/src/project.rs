@@ -21,6 +21,7 @@
 //! }
 //! ```
 use std::convert::Infallible;
+use std::ffi::{OsStr, OsString};
 use std::future::poll_fn;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
@@ -946,20 +947,19 @@ impl<S: BootstrapPhase> Bootstrapper<S> {
 
 impl Bootstrapper<Uninitialized> {
     #[expect(clippy::future_not_send)] // Send not needed; CLI is run async in a single thread
-    async fn run_cli(self) -> cot::Result<()> {
+    async fn run_cli(self, args: Vec<OsString>) -> cot::Result<()> {
         let mut cli = Cli::new();
 
         cli.set_metadata(self.project.cli_metadata());
         self.project.register_tasks(&mut cli);
 
-        let args = std::env::args().collect::<Vec<_>>();
         // get all args before any double dash(--)
-        let cot_args = match args.iter().position(|a| a == "--") {
+        let cot_args = match args.iter().position(|a| a == OsStr::new("--")) {
             Some(idx) => &args[..idx],
             None => args.as_slice(),
         };
 
-        if cot_args.iter().any(|arg| arg == METADATA_FLAG) {
+        if cot_args.iter().any(|arg| arg == OsStr::new(METADATA_FLAG)) {
             let meta = ProjectMetadata::from(cli.command());
 
             println!(
@@ -969,10 +969,10 @@ impl Bootstrapper<Uninitialized> {
             std::process::exit(0);
         }
 
-        let common_options = cli.common_options();
+        let common_options = cli.common_options(&args);
         let self_with_context = self.with_config_name(common_options.config())?;
 
-        cli.execute(self_with_context).await
+        cli.execute(self_with_context, args).await
     }
 
     /// Reads the configuration of the project and moves to the next
@@ -2408,7 +2408,55 @@ pub(crate) fn prepare_request_for_error_handler(request_head: &mut RequestHead, 
 /// ```
 #[expect(clippy::future_not_send)] // Send not needed; CLI is run async in a single thread
 pub async fn run_cli(project: impl Project + Send + 'static) -> cot::Result<()> {
-    Bootstrapper::new(project).run_cli().await
+    run_cli_with_args(project, std::env::args_os()).await
+}
+
+/// Runs the CLI for the given project with the given command line arguments.
+///
+/// This is the same as [`run_cli`], except that the arguments are passed
+/// explicitly instead of being read from the process' command line. The first
+/// argument is the name of the program, like in [`std::env::args`]. This is
+/// mainly useful for testing the CLI tasks of a project.
+///
+/// Note that, like [`run_cli`], this function prints a message and exits the
+/// process if the arguments are invalid, or if they ask for the help or the
+/// version to be displayed.
+///
+/// # Errors
+///
+/// This function returns an error if the CLI command fails to execute.
+///
+/// # Examples
+///
+/// ```
+/// use cot::config::ProjectConfig;
+/// use cot::{Project, run_cli_with_args};
+///
+/// struct MyProject;
+/// impl Project for MyProject {
+///     fn config(&self, _config_name: &str) -> cot::Result<ProjectConfig> {
+///         Ok(ProjectConfig::default())
+///     }
+/// }
+///
+/// # #[tokio::main]
+/// # async fn main() -> cot::Result<()> {
+/// run_cli_with_args(MyProject, ["my-project", "check"]).await?;
+/// # Ok(())
+/// # }
+/// ```
+#[expect(clippy::future_not_send)] // Send not needed; CLI is run async in a single thread
+pub async fn run_cli_with_args<I, T>(
+    project: impl Project + Send + 'static,
+    args: I,
+) -> cot::Result<()>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString>,
+{
+    let args = args.into_iter().map(Into::into).collect();
+
+    Bootstrapper::new(project).run_cli(args).await
 }
 
 fn request_parts_for_diagnostics(request: Request) -> (Option<RequestHead>, Request) {
@@ -2694,6 +2742,65 @@ mod tests {
 
         assert_eq!(bootstrapper.context().apps.len(), 1);
         assert_eq!(bootstrapper.context().router.routes().len(), 1);
+    }
+
+    #[cot::test]
+    async fn run_cli_with_args_runs_registered_task() {
+        use std::sync::Mutex;
+
+        use async_trait::async_trait;
+        use clap::{Arg, ArgMatches, Command};
+
+        use crate::cli::CliTask;
+
+        type Seen = Arc<Mutex<Option<String>>>;
+
+        struct Frobnicate(Seen);
+
+        #[async_trait(?Send)]
+        impl CliTask for Frobnicate {
+            fn subcommand(&self) -> Command {
+                Command::new("frobnicate").arg(Arg::new("times").long("times"))
+            }
+
+            async fn execute(
+                &mut self,
+                matches: &ArgMatches,
+                _bootstrapper: Bootstrapper<WithConfig>,
+            ) -> cot::Result<()> {
+                *self.0.lock().unwrap() = matches.get_one::<String>("times").cloned();
+                Ok(())
+            }
+        }
+
+        struct TestProject(Seen);
+        impl Project for TestProject {
+            fn config(&self, config_name: &str) -> cot::Result<ProjectConfig> {
+                assert_eq!(config_name, "test");
+                Ok(ProjectConfig::default())
+            }
+
+            fn register_tasks(&self, cli: &mut Cli) {
+                cli.add_task(Frobnicate(Arc::clone(&self.0)));
+            }
+        }
+
+        let seen = Seen::default();
+        run_cli_with_args(
+            TestProject(Arc::clone(&seen)),
+            [
+                "my-project",
+                "--config",
+                "test",
+                "frobnicate",
+                "--times",
+                "3",
+            ],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(seen.lock().unwrap().as_deref(), Some("3"));
     }
 
     #[cot::test]

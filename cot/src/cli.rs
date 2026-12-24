@@ -1,6 +1,7 @@
 //! A command line interface for Cot-based applications.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 #[cfg(feature = "db")]
 use std::io::Write;
 use std::path::PathBuf;
@@ -203,14 +204,21 @@ impl Cli {
     }
 
     #[must_use]
-    pub(crate) fn common_options(&mut self) -> CommonOptions {
-        let matches = self.command.get_matches_mut();
+    pub(crate) fn common_options(&mut self, args: &[OsString]) -> CommonOptions {
+        let matches = self
+            .command
+            .try_get_matches_from_mut(args)
+            .unwrap_or_else(|error| error.exit());
         CommonOptions::new(matches)
     }
 
     #[expect(clippy::future_not_send)] // Send not needed; CLI is run async in a single thread
-    pub(crate) async fn execute(mut self, bootstrapper: Bootstrapper<WithConfig>) -> Result<()> {
-        let matches = self.command.get_matches();
+    pub(crate) async fn execute(
+        mut self,
+        bootstrapper: Bootstrapper<WithConfig>,
+        args: Vec<OsString>,
+    ) -> Result<()> {
+        let matches = self.command.get_matches_from(args);
 
         let subcommand_name = matches.subcommand_name();
         let task = self.tasks.get_mut(&subcommand_name.map(ToOwned::to_owned));

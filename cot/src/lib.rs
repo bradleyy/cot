@@ -193,5 +193,5 @@ pub use toml;
 
 pub use crate::__private::askama::{Template, filter_fn};
 pub use crate::project::{
-    App, AppBuilder, Bootstrapper, Project, ProjectContext, run, run_at, run_cli,
+    App, AppBuilder, Bootstrapper, Project, ProjectContext, run, run_at, run_cli, run_cli_with_args,
 };
