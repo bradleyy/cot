@@ -1678,13 +1678,25 @@ impl SessionStoreConfigBuilder {
 /// - `None`: Cookie is sent on all requests, including third-party contexts
 ///   (least restrictive).
 ///
+/// With `Strict`, a request that starts on another site arrives without the
+/// cookie even when it is a top-level navigation: a link in a webmail client, or
+/// the redirect back to your site at the end of an OAuth, OIDC or SAML login.
+/// For the session cookie this means the user looks signed out on that request,
+/// and whatever was stored in the session before the redirect (such as the
+/// OAuth `state`) is not there. `Lax` sends the cookie on such navigations as
+/// long as they are `GET` requests; a response that comes back as a cross-site
+/// `POST` (the `form_post` response mode of OIDC, the SAML POST binding) needs
+/// `None`.
+///
 ///  [`SameSite`]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies#controlling_third-party_cookies_with_samesite
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "_internal_config-docs", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SameSite {
-    /// Only send cookie for same-site requests.
+    /// Only send cookie for same-site requests. Requests that start on another
+    /// site, including redirects back from an external login page, are sent
+    /// without the cookie.
     #[default]
     Strict,
 
@@ -1827,6 +1839,11 @@ pub struct SessionMiddlewareConfig {
     /// attribute of the cookie used for the session.
     ///
     /// This lets you specify whether cookies are sent with cross-site requests.
+    /// With the default, [`SameSite::Strict`], the browser does not send the
+    /// session cookie when the user arrives from another site, and that
+    /// includes the redirect back from an external login or payment page
+    /// (OAuth, OIDC, SAML): the request is handled without the session. Use
+    /// [`SameSite::Lax`] if your project relies on such redirects.
     ///
     /// The default value is [`SameSite::Strict`].
     ///
