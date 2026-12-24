@@ -98,9 +98,15 @@ use cot_core::error::impl_into_cot_error;
 /// ```
 ///
 /// ## `table_name`
-/// By default, the table name is the same as the struct name, converted to
-/// snake case. You can specify a custom table name using the `table_name`
-/// parameter:
+/// By default, the table name is the name of the crate that defines the model
+/// and the struct name, both converted to snake case and joined with two
+/// underscores. A `User` model in a crate called `my-app` is stored in the
+/// `my_app__user` table. The crate prefix keeps models from different apps
+/// from colliding in the same database.
+///
+/// The `table_name` parameter replaces the struct-name part. The crate prefix
+/// is still added, so the model below (again in `my-app`) uses the
+/// `my_app__users` table, not `users`:
 ///
 /// ```
 /// use cot::db::{Auto, model};
@@ -112,6 +118,9 @@ use cot_core::error::impl_into_cot_error;
 ///     username: String,
 /// }
 /// ```
+///
+/// The resulting name is available as [`Model::TABLE_NAME`], which is useful
+/// when writing raw SQL.
 ///
 /// # Field Attributes
 /// In addition to the struct-level attributes, you can also specify field-level
