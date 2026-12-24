@@ -188,8 +188,36 @@ handle_all_parameters!(impl_request_handler);
 pub struct RequestOuterError(Arc<Error>);
 
 impl RequestOuterError {
+    /// Creates a new `RequestOuterError` that wraps the given error.
+    ///
+    /// Cot does this itself before it calls the error handler, so you don't
+    /// need this in your request handlers. It is useful in tests: insert the
+    /// value into the extensions of a request to get the request that an error
+    /// handler (and the middleware that wraps it) receives.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cot::Error;
+    /// use cot::error::handler::{RequestError, RequestOuterError};
+    /// use cot::request::extractors::FromRequestHead;
+    /// use cot::test::TestRequestBuilder;
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> cot::Result<()> {
+    /// let mut request = TestRequestBuilder::get("/").build();
+    /// request
+    ///     .extensions_mut()
+    ///     .insert(RequestOuterError::new(Error::internal("oops")));
+    ///
+    /// let (head, _body) = request.into_parts();
+    /// let error = RequestError::from_request_head(&head).await?;
+    /// assert_eq!(error.to_string(), "oops");
+    /// # Ok(())
+    /// # }
+    /// ```
     #[must_use]
-    pub(crate) fn new(error: Error) -> Self {
+    pub fn new(error: Error) -> Self {
         Self(Arc::new(error))
     }
 }
