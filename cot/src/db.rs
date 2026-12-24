@@ -605,12 +605,26 @@ impl DatabaseError {
 /// An alias for [`Result`] that uses [`DatabaseError`] as the error type.
 pub type Result<T> = std::result::Result<T, DatabaseError>;
 
-#[expect(missing_docs)]
+/// The kind of a database model, set with the `model_type` parameter of the
+/// [`model`] attribute and available as [`Model::MODEL_TYPE`].
+///
+/// The kind decides where a model may be used: Cot returns an error when an
+/// application model is used while a migration is running, or a migration
+/// model is used outside of one. See the [`model`] attribute for a longer
+/// description of each kind.
 #[non_exhaustive]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ModelType {
+    /// A model for a table used by the running application. This is the
+    /// default. It cannot be used in migrations, because it always reflects
+    /// the newest version of the table.
     Application,
+    /// A snapshot of a model as it was when a migration was written. It can
+    /// only be used in migrations.
     Migration,
+    /// A model for a table that Cot manages itself, such as the table that
+    /// records applied migrations. It can be used both inside and outside
+    /// migrations, and its table name does not get the crate name prefix.
     Internal,
 }
 
@@ -671,7 +685,8 @@ pub trait Model: Sized + Send + 'static {
     /// The columns of the model.
     const COLUMNS: &'static [Column];
 
-    #[expect(missing_docs)]
+    /// The kind of the model, which decides whether it may be used inside or
+    /// outside migrations. See [`ModelType`].
     const MODEL_TYPE: ModelType = ModelType::Application;
 
     /// Creates a model instance from a database row.
