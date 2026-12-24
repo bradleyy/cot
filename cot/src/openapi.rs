@@ -951,14 +951,7 @@ impl<D: JsonSchema> ApiOperationPart for UrlQuery<D> {
     ) {
         let schema = D::json_schema(schema_generator);
 
-        if let Some(Value::Object(properties)) = schema.get("properties") {
-            for (key, item) in properties {
-                let object_item = Schema::try_from(item.clone())
-                    .expect("schema.properties must contain valid schemas");
-
-                add_query_param(operation, object_item, key.clone());
-            }
-        }
+        add_query_params(operation, &schema);
     }
 }
 
@@ -971,14 +964,7 @@ impl<F: Form + JsonSchema> ApiOperationPart for RequestForm<F> {
         if route_context.method == Some(Method::GET) || route_context.method == Some(Method::HEAD) {
             let schema = F::json_schema(schema_generator);
 
-            if let Some(Value::Object(properties)) = schema.get("properties") {
-                for (key, item) in properties {
-                    let object_item = Schema::try_from(item.clone())
-                        .expect("schema.properties must contain valid schemas");
-
-                    add_query_param(operation, object_item, key.clone());
-                }
-            }
+            add_query_params(operation, &schema);
         } else {
             operation.request_body = Some(ReferenceOr::Item(RequestBody {
                 content: IndexMap::from([(
@@ -1010,8 +996,39 @@ fn add_path_param(operation: &mut Operation, mut schema: Schema, param_name: Str
         }));
 }
 
-fn add_query_param(operation: &mut Operation, mut schema: Schema, param_name: String) {
-    let required = extract_is_required(&mut schema);
+/// Adds one query parameter for each property of an object schema.
+///
+/// A parameter is required only if the object schema lists it under
+/// `required`. That is the list serde's rules produce: `Option<T>` fields and
+/// fields with `#[serde(default)]` are left out of it, whatever their type.
+fn add_query_params(operation: &mut Operation, schema: &Schema) {
+    let Some(Value::Object(properties)) = schema.get("properties") else {
+        return;
+    };
+    let required_names: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|names| names.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+
+    for (key, item) in properties {
+        let object_item =
+            Schema::try_from(item.clone()).expect("schema.properties must contain valid schemas");
+        let required = required_names.contains(&key.as_str());
+
+        add_query_param(operation, object_item, key.clone(), required);
+    }
+}
+
+fn add_query_param(
+    operation: &mut Operation,
+    mut schema: Schema,
+    param_name: String,
+    required: bool,
+) {
+    // A query parameter is either present or absent; it cannot be `null`.
+    // Drop "null" from the type so that `Option<T>` is described as `T`.
+    extract_is_required(&mut schema);
 
     operation
         .parameters
@@ -1566,6 +1583,58 @@ mod tests {
                 _ => panic!("Expected query parameter"),
             }
         }
+    }
+
+    #[test]
+    fn api_operation_part_for_query_required_follows_serde() {
+        #[derive(Deserialize, schemars::JsonSchema)]
+        enum Direction {
+            Asc,
+            Desc,
+        }
+
+        #[derive(Deserialize, schemars::JsonSchema)]
+        #[expect(dead_code)]
+        struct ListQuery {
+            search: String,
+            limit: Option<u32>,
+            #[serde(default)]
+            page: u32,
+            direction: Option<Direction>,
+        }
+
+        let mut operation = Operation::default();
+        let route_context = RouteContext::new();
+        let mut schema_generator = SchemaGenerator::default();
+
+        UrlQuery::<ListQuery>::modify_api_operation(
+            &mut operation,
+            &route_context,
+            &mut schema_generator,
+        );
+
+        let required: Vec<(&str, bool)> = operation
+            .parameters
+            .iter()
+            .map(|param| match param {
+                ReferenceOr::Item(Parameter::Query { parameter_data, .. }) => {
+                    (parameter_data.name.as_str(), parameter_data.required)
+                }
+                _ => panic!("Expected query parameter"),
+            })
+            .collect();
+
+        assert_eq!(
+            required,
+            [
+                ("search", true),
+                ("limit", false),
+                // has a default, so the client may leave it out
+                ("page", false),
+                // optional, although its schema is not a plain nullable type
+                ("direction", false),
+            ]
+        );
     }
 
     #[test]
