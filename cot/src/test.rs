@@ -62,6 +62,7 @@ pub struct Client {
     context: Arc<ProjectContext>,
     handler: BoxedHandler,
     error_handler: BoxedHandler,
+    remote_addr: SocketAddr,
 }
 
 impl Client {
@@ -111,7 +112,42 @@ impl Client {
             context: Arc::new(bootstrapped_project.context),
             handler: bootstrapped_project.handler,
             error_handler: bootstrapped_project.error_handler,
+            remote_addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         }
+    }
+
+    /// Sets the address of the peer that the requests appear to come from.
+    ///
+    /// A server always knows the address of the peer of a connection, so the
+    /// client sets one for every request it sends. This is what, for instance,
+    /// the [`ClientIpAddr`](crate::request::extractors::ClientIpAddr)
+    /// extractor reads. The default is `127.0.0.1:0`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cot::test::Client;
+    /// use cot::Project;
+    ///    use cot::config::ProjectConfig;
+    ///
+    /// struct MyProject;
+    /// impl Project for MyProject {
+    ///     fn config(&self, config_name: &str) -> cot::Result<ProjectConfig> {
+    ///         Ok(ProjectConfig::default())
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> cot::Result<()> {
+    /// let mut client = Client::new(MyProject).await;
+    /// client.remote_addr("203.0.113.1:4711".parse().unwrap());
+    /// let response = client.get("/").await?;
+    /// # Ok(())
+    /// }
+    /// ```
+    pub fn remote_addr(&mut self, remote_addr: SocketAddr) -> &mut Self {
+        self.remote_addr = remote_addr;
+        self
     }
 
     /// Sends a GET request to the specified path.
@@ -182,6 +218,9 @@ impl Client {
     /// ```
     pub async fn request(&mut self, mut request: Request) -> Result<Response> {
         prepare_request(&mut request, self.context.clone());
+        request
+            .extensions_mut()
+            .insert(RemoteAddr(self.remote_addr));
         let (head, body) = request.into_parts();
         let mut error_head = head.clone();
         let request = Request::from_parts(head, body);
