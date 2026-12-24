@@ -1666,6 +1666,7 @@ impl Transaction<'_> {
         query: &str,
         values: &[&dyn ToDbValue],
     ) -> Result<Vec<T>> {
+        check_model_allowed::<T>(self.context)?;
         let values = values
             .iter()
             .map(ToDbValue::to_db_value)

@@ -200,6 +200,45 @@ async fn raw_as_maps_rows_to_model(test_db: &mut TestDatabase) {
 }
 
 #[cot_macros::dbtest]
+async fn raw_as_rejects_migration_model_outside_migrations(test_db: &mut TestDatabase) {
+    // Same table as `TestModel`, so the query itself would succeed.
+    #[derive(Debug)]
+    #[model(table_name = "test_model", model_type = "migration")]
+    struct _TestModel {
+        #[model(primary_key)]
+        id: Auto<i32>,
+        name: String,
+    }
+
+    migrate_test_model(&*test_db).await;
+
+    let error = test_db
+        .raw_as::<_TestModel>("SELECT * FROM cot__test_model")
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("cannot be used outside migrations"),
+        "unexpected error: {error}"
+    );
+
+    // The transaction-scoped methods apply the same check.
+    let mut transaction = test_db.begin().await.unwrap();
+    let error = transaction
+        .raw_as::<_TestModel>("SELECT * FROM cot__test_model")
+        .await
+        .expect_err("a migration model must be rejected in a transaction too");
+    assert!(
+        error
+            .to_string()
+            .contains("cannot be used outside migrations"),
+        "unexpected error: {error}"
+    );
+    transaction.rollback().await.unwrap();
+}
+
+#[cot_macros::dbtest]
 async fn raw_executes_statement(test_db: &mut TestDatabase) {
     migrate_test_model(&*test_db).await;
 
