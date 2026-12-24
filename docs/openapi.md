@@ -110,8 +110,8 @@ impl Project for MyProject {
     }
 
     fn register_apps(&self, apps: &mut AppBuilder, _context: &RegisterAppsContext) {
-        // Register the Swagger UI at the /swagger path
-        apps.register_with_views(SwaggerUi::new(), "/swagger");
+        // Register the Swagger UI at the /swagger/ path
+        apps.register_with_views(SwaggerUi::new(), "/swagger/");
 
         // Register your API app
         apps.register_with_views(MyApiApp, "");
@@ -190,7 +190,7 @@ impl Project for ApiProject {
     }
 
     fn register_apps(&self, apps: &mut AppBuilder, _context: &RegisterAppsContext) {
-        apps.register_with_views(SwaggerUi::new(), "/swagger");
+        apps.register_with_views(SwaggerUi::new(), "/swagger/");
         apps.register_with_views(AddApp, "");
     }
 }

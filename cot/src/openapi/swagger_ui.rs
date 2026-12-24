@@ -22,6 +22,11 @@ use crate::static_files::StaticFile;
 /// It can be registered with a Cot application to provide interactive API
 /// documentation at a specified URL path.
 ///
+/// Register it with a URL prefix that ends with a slash (`"/swagger/"`, not
+/// `"/swagger"`). The page loads the OpenAPI specification from the relative
+/// URL `openapi.json`, which only resolves to the route served by this app
+/// when the page's own URL ends with a slash.
+///
 /// # Example
 ///
 /// ```
@@ -29,8 +34,8 @@ use crate::static_files::StaticFile;
 /// use cot::project::{AppBuilder, RegisterAppsContext};
 ///
 /// fn register_apps(apps: &mut AppBuilder, _context: &RegisterAppsContext) {
-///     // Register SwaggerUI at the "/swagger" path
-///     apps.register_with_views(SwaggerUi::new(), "/swagger");
+///     // Register SwaggerUI at the "/swagger/" path
+///     apps.register_with_views(SwaggerUi::new(), "/swagger/");
 /// }
 /// ```
 #[derive(Debug, Clone)]
