@@ -1523,6 +1523,12 @@ impl Transaction<'_> {
     ///
     /// Can return an error if the database connection is lost.
     ///
+    /// # Placeholders
+    ///
+    /// The query is passed to the database driver unchanged, so the
+    /// placeholder syntax is the database's own: `?` for SQLite and MySQL,
+    /// and `$1`, `$2`, … for PostgreSQL.
+    ///
     /// # Examples
     ///
     /// ```
@@ -1629,6 +1635,12 @@ impl Transaction<'_> {
     ///
     /// Returns an error if the query is invalid, if the model doesn't exist in
     /// the database, or if the database connection is lost.
+    ///
+    /// # Placeholders
+    ///
+    /// The query is passed to the database driver unchanged, so the
+    /// placeholder syntax is the database's own: `?` for SQLite and MySQL,
+    /// and `$1`, `$2`, … for PostgreSQL.
     ///
     /// # Examples
     ///
@@ -3016,6 +3028,12 @@ impl Database {
     ///
     /// Can return an error if the database connection is lost.
     ///
+    /// # Placeholders
+    ///
+    /// The query is passed to the database driver unchanged, so the
+    /// placeholder syntax is the database's own: `?` for SQLite and MySQL,
+    /// and `$1`, `$2`, … for PostgreSQL.
+    ///
     /// # Examples
     ///
     /// ```
@@ -3126,6 +3144,12 @@ impl Database {
     ///
     /// Returns an error if the query is invalid, if the model doesn't exist in
     /// the database, or if the database connection is lost.
+    ///
+    /// # Placeholders
+    ///
+    /// The query is passed to the database driver unchanged, so the
+    /// placeholder syntax is the database's own: `?` for SQLite and MySQL,
+    /// and `$1`, `$2`, … for PostgreSQL.
     ///
     /// # Examples
     ///

@@ -598,6 +598,8 @@ async fn deactivate_customer(db: &Database, customer_id: i64) -> cot::Result<()>
 }
 ```
 
+The query string is passed to the database driver unchanged, so the placeholder syntax is the one your database uses: `?` for SQLite and MySQL, and numbered placeholders (`$1`, `$2`, …) for PostgreSQL. The examples in this section use `?`; on PostgreSQL the statement above would be written as `UPDATE customer SET is_verified = false WHERE id = $1`.
+
 ### `raw_as` and `raw_as_with`
 To run a raw `SELECT` query and map the returned rows onto a model, use the [`raw_as`](struct@cot::db::Database#method.raw_as) method. It runs the query and applies the model's [`Model::from_db`](trait@cot::db::Model#method.from_db) mapping to every returned row, so the columns selected by the query must match the model's fields.
 
