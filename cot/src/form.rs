@@ -365,7 +365,7 @@ async fn urlencoded_form_data(request: &mut Request) -> Result<Bytes, FormError>
         } else {
             Bytes::new()
         }
-    } else if content_type_str(request) == URLENCODED_FORM_CONTENT_TYPE {
+    } else if is_urlencoded_content_type(&content_type_str(request)) {
         let body = std::mem::take(request.body_mut());
 
         body.into_bytes()
@@ -388,6 +388,19 @@ async fn urlencoded_form_data(request: &mut Request) -> Result<Bytes, FormError>
 )]
 struct ExpectedForm;
 impl_into_cot_error!(ExpectedForm, BAD_REQUEST);
+
+/// Returns `true` if a `Content-Type` header value names the URL-encoded form
+/// media type.
+///
+/// Parameters (such as `charset=UTF-8`) are ignored and the comparison is
+/// case-insensitive, as media types are.
+fn is_urlencoded_content_type(content_type: &str) -> bool {
+    content_type.split(';').next().is_some_and(|media_type| {
+        media_type
+            .trim()
+            .eq_ignore_ascii_case(URLENCODED_FORM_CONTENT_TYPE)
+    })
+}
 
 fn content_type_str(request: &mut Request) -> String {
     request
@@ -757,6 +770,40 @@ mod tests {
 
         let result = urlencoded_form_data(&mut request).await.unwrap();
         assert_eq!(result, Bytes::from_static(b"hello=world"));
+    }
+
+    #[cot::test]
+    async fn urlencoded_form_data_extract_urlencoded_with_parameters() {
+        for content_type in [
+            "application/x-www-form-urlencoded; charset=UTF-8",
+            "application/x-www-form-urlencoded;charset=utf-8",
+            "Application/X-WWW-Form-Urlencoded",
+        ] {
+            let mut request = http::Request::builder()
+                .method(http::Method::POST)
+                .header(http::header::CONTENT_TYPE, content_type)
+                .body(Body::fixed("hello=world"))
+                .unwrap();
+
+            let result = urlencoded_form_data(&mut request)
+                .await
+                .unwrap_or_else(|err| panic!("`{content_type}` was rejected: {err}"));
+            assert_eq!(result, Bytes::from_static(b"hello=world"));
+        }
+    }
+
+    #[cot::test]
+    async fn urlencoded_form_data_rejects_other_content_types() {
+        for content_type in ["application/json", "application/x-www-form-urlencoded-not"] {
+            let mut request = http::Request::builder()
+                .method(http::Method::POST)
+                .header(http::header::CONTENT_TYPE, content_type)
+                .body(Body::fixed("hello=world"))
+                .unwrap();
+
+            let result = urlencoded_form_data(&mut request).await;
+            assert!(result.is_err(), "`{content_type}` was accepted");
+        }
     }
 
     #[cot::test]
