@@ -57,7 +57,8 @@ macro_rules! impl_sea_query_db_backend {
 
                 let result = Self::sqlx_query_with(&sql, values)
                     .fetch_all(&self.db_connection)
-                    .await?
+                    .await
+                    .map_err(crate::db::sea_query_db::map_sqlx_error)?
                     .into_iter()
                     .map($row_name::new)
                     .collect();

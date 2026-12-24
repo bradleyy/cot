@@ -101,6 +101,84 @@ async fn foreign_keys(db: &mut TestDatabase) {
 }
 
 #[cot_macros::dbtest]
+async fn bulk_insert_constraint_violations(db: &mut TestDatabase) {
+    #[derive(Debug, Clone, PartialEq)]
+    #[model]
+    struct Label {
+        #[model(primary_key)]
+        id: Auto<i32>,
+        #[model(unique)]
+        name: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    #[model]
+    struct Release {
+        #[model(primary_key)]
+        id: Auto<i32>,
+        label: ForeignKey<Label>,
+    }
+
+    const CREATE_LABEL: Operation = Operation::create_model()
+        .table_name(Identifier::new("cot__label"))
+        .fields(&[
+            Field::new(Identifier::new("id"), <Auto<i32> as DatabaseField>::TYPE)
+                .primary_key()
+                .auto(),
+            Field::new(Identifier::new("name"), <String as DatabaseField>::TYPE).unique(),
+        ])
+        .build();
+    const CREATE_RELEASE: Operation = Operation::create_model()
+        .table_name(Identifier::new("cot__release"))
+        .fields(&[
+            Field::new(Identifier::new("id"), <Auto<i32> as DatabaseField>::TYPE)
+                .primary_key()
+                .auto(),
+            Field::new(
+                Identifier::new("label"),
+                <ForeignKey<Label> as DatabaseField>::TYPE,
+            )
+            .foreign_key(
+                <Label as Model>::TABLE_NAME,
+                <Label as Model>::PRIMARY_KEY_NAME,
+                ForeignKeyOnDeletePolicy::Restrict,
+                ForeignKeyOnUpdatePolicy::Restrict,
+            ),
+        ])
+        .build();
+
+    run_migrations!(db, CREATE_LABEL, CREATE_RELEASE);
+
+    let mut labels = vec![
+        Label {
+            id: Auto::auto(),
+            name: "same".to_owned(),
+        },
+        Label {
+            id: Auto::auto(),
+            name: "same".to_owned(),
+        },
+    ];
+    let error = Label::bulk_insert(&**db, &mut labels).await.unwrap_err();
+    assert!(
+        matches!(error, DatabaseError::UniqueViolation),
+        "expected a unique violation, got: {error:?}"
+    );
+
+    let mut releases = vec![Release {
+        id: Auto::auto(),
+        label: ForeignKey::PrimaryKey(Auto::fixed(42)),
+    }];
+    let error = Release::bulk_insert(&**db, &mut releases)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, DatabaseError::ForeignKeyViolation),
+        "expected a foreign key violation, got: {error:?}"
+    );
+}
+
+#[cot_macros::dbtest]
 async fn foreign_keys_option(db: &mut TestDatabase) {
     #[derive(Debug, Clone, PartialEq)]
     #[model]
