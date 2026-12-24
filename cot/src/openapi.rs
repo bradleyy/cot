@@ -216,7 +216,9 @@ use crate::common_types::Url;
 use crate::db::Auto;
 use crate::form::Form;
 use crate::json::Json;
-use crate::request::extractors::{FromRequest, FromRequestHead, Path, RequestForm, UrlQuery};
+use crate::request::extractors::{
+    ClientIpAddr, FromRequest, FromRequestHead, Path, RequestForm, StaticFiles, UrlQuery,
+};
 use crate::request::{Request, RequestHead};
 use crate::response::{Response, WithExtension};
 use crate::router::Urls;
@@ -844,12 +846,19 @@ pub trait ApiOperationResponse {
 }
 
 impl ApiOperationPart for Request {}
+impl ApiOperationPart for RequestHead {}
 impl ApiOperationPart for Urls {}
 impl ApiOperationPart for Method {}
 impl ApiOperationPart for Session {}
 impl ApiOperationPart for Auth {}
+impl ApiOperationPart for StaticFiles {}
+impl ApiOperationPart for ClientIpAddr {}
 #[cfg(feature = "db")]
 impl ApiOperationPart for crate::db::Database {}
+#[cfg(feature = "cache")]
+impl ApiOperationPart for crate::cache::Cache {}
+#[cfg(feature = "email")]
+impl ApiOperationPart for crate::email::Email {}
 
 impl<D: JsonSchema> ApiOperationPart for Json<D> {
     fn modify_api_operation(
@@ -1329,6 +1338,42 @@ mod tests {
 
         NoApi::<()>::modify_api_operation(&mut operation, &route_context, &mut schema_generator);
         assert_eq!(operation, Operation::default());
+    }
+
+    #[test]
+    fn api_operation_part_for_head_extractors() {
+        fn assert_no_op<T: ApiOperationPart>() {
+            let mut operation = Operation::default();
+            let route_context = RouteContext::new();
+            let mut schema_generator = SchemaGenerator::default();
+
+            T::modify_api_operation(&mut operation, &route_context, &mut schema_generator);
+            assert_eq!(operation, Operation::default());
+        }
+
+        async fn handler(
+            _head: RequestHead,
+            _static_files: StaticFiles,
+            _client_ip: ClientIpAddr,
+        ) -> Json<TestRequest> {
+            unimplemented!()
+        }
+
+        assert_no_op::<RequestHead>();
+        assert_no_op::<StaticFiles>();
+        assert_no_op::<ClientIpAddr>();
+        #[cfg(feature = "cache")]
+        assert_no_op::<crate::cache::Cache>();
+        #[cfg(feature = "email")]
+        assert_no_op::<crate::email::Email>();
+
+        let route_context = RouteContext::new();
+        let mut schema_generator = SchemaGenerator::default();
+        let operation = handler
+            .as_api_operation(&route_context, &mut schema_generator)
+            .unwrap();
+        assert!(operation.parameters.is_empty());
+        assert!(operation.request_body.is_none());
     }
 
     #[test]
