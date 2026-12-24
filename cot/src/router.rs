@@ -519,8 +519,12 @@ impl Router {
     #[must_use]
     pub fn as_api(&self) -> aide::openapi::OpenApi {
         let mut paths = aide::openapi::Paths::default();
-        let mut schema_generator =
-            schemars::SchemaGenerator::new(schemars::generate::SchemaSettings::openapi3());
+        // The generated document declares OpenAPI 3.1, whose schema dialect is
+        // JSON Schema draft 2020-12. Only the location of shared schemas
+        // differs from the plain draft settings.
+        let schema_settings = schemars::generate::SchemaSettings::draft2020_12()
+            .with(|settings| settings.definitions_path = "/components/schemas".into());
+        let mut schema_generator = schemars::SchemaGenerator::new(schema_settings);
 
         self.as_openapi_impl(
             &AbsolutePath::root(),
