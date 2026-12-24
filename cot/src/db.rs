@@ -2083,6 +2083,12 @@ fn check_model_allowed<T: Model>(context: DatabaseContext) -> Result<()> {
     }
 }
 
+/// Returns the scheme of a database URL (the part before the first `:`), or
+/// an empty string if there is none.
+fn database_url_scheme(url: &str) -> &str {
+    url.split_once(':').map_or("", |(scheme, _rest)| scheme)
+}
+
 /// A database connection structure that holds the connection to the database.
 ///
 /// It is used to execute queries and interact with the database. The connection
@@ -2176,7 +2182,11 @@ impl Database {
             });
         }
 
-        panic!("Unsupported database URL: {url}");
+        // Only the scheme is printed: the rest of the URL may hold a password.
+        panic!(
+            "Unsupported database URL scheme: `{}`",
+            database_url_scheme(&url)
+        );
     }
 
     fn for_migration(&self) -> Self {
@@ -3866,6 +3876,32 @@ mod tests {
     fn identifier() {
         let id = Identifier::new("test");
         assert_eq!(id.as_str(), "test");
+    }
+
+    #[test]
+    fn database_url_scheme_leaves_out_credentials() {
+        assert_eq!(
+            database_url_scheme("oracle://admin:hunter2@db.example.com/prod"),
+            "oracle"
+        );
+        assert_eq!(database_url_scheme("sqlite::memory:"), "sqlite");
+        assert_eq!(database_url_scheme("no-scheme-here"), "");
+    }
+
+    #[cot::test]
+    #[cfg_attr(miri, ignore)]
+    async fn database_new_unsupported_url_panic_hides_credentials() {
+        let result =
+            tokio::spawn(Database::new("oracle://admin:hunter2@db.example.com/prod")).await;
+
+        let panic = result
+            .expect_err("an unsupported URL should panic")
+            .into_panic();
+        let message = panic
+            .downcast_ref::<String>()
+            .expect("the panic message should be a string");
+        assert_eq!(message, "Unsupported database URL scheme: `oracle`");
+        assert!(!message.contains("hunter2"));
     }
 
     #[test]
