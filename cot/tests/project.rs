@@ -3,6 +3,7 @@ use cot::config::ProjectConfig;
 use cot::html::Html;
 use cot::project::RegisterAppsContext;
 use cot::request::Request;
+use cot::request::extractors::ClientIpAddr;
 use cot::router::{Route, Router};
 use cot::test::Client;
 use cot::{App, AppBuilder, Project, StatusCode, reverse};
@@ -118,5 +119,54 @@ async fn cot_router_reverse_local() {
     assert_eq!(
         response.into_body().into_bytes().await.unwrap(),
         Bytes::from("/index2")
+    );
+}
+
+#[cot::test]
+#[cfg_attr(
+    miri,
+    ignore = "unsupported operation: can't call foreign function `sqlite3_open_v2`"
+)]
+async fn cot_project_client_remote_addr() {
+    async fn client_ip(client_ip: ClientIpAddr) -> Html {
+        Html::new(client_ip.ip().to_string())
+    }
+
+    struct IpApp;
+    impl App for IpApp {
+        fn name(&self) -> &'static str {
+            "ip"
+        }
+
+        fn router(&self) -> Router {
+            Router::with_urls([Route::with_handler_and_name("/ip", client_ip, "ip")])
+        }
+    }
+
+    struct TestProject;
+    impl Project for TestProject {
+        fn config(&self, _config_name: &str) -> cot::Result<ProjectConfig> {
+            Ok(ProjectConfig::default())
+        }
+
+        fn register_apps(&self, apps: &mut AppBuilder, _context: &RegisterAppsContext) {
+            apps.register_with_views(IpApp, "");
+        }
+    }
+
+    let mut client = Client::new(TestProject).await;
+
+    let response = client.get("/ip").await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.into_body().into_bytes().await.unwrap(),
+        Bytes::from("127.0.0.1")
+    );
+
+    client.remote_addr("203.0.113.1:4711".parse().unwrap());
+    let response = client.get("/ip").await.unwrap();
+    assert_eq!(
+        response.into_body().into_bytes().await.unwrap(),
+        Bytes::from("203.0.113.1")
     );
 }
