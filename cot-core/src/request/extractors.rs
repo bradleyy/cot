@@ -267,7 +267,7 @@ impl<D: DeserializeOwned> FromRequest for Json<D> {
             .headers
             .get(http::header::CONTENT_TYPE)
             .map_or("".into(), |value| String::from_utf8_lossy(value.as_bytes()));
-        if content_type != crate::headers::JSON_CONTENT_TYPE {
+        if !is_json_content_type(&content_type) {
             return Err(InvalidContentType {
                 expected: crate::headers::JSON_CONTENT_TYPE,
                 actual: content_type.into_owned(),
@@ -283,6 +283,19 @@ impl<D: DeserializeOwned> FromRequest for Json<D> {
 
         Ok(Self(result))
     }
+}
+
+/// Returns `true` if a `Content-Type` header value names the JSON media type.
+///
+/// Parameters (such as `charset=utf-8`) are ignored and the comparison is
+/// case-insensitive, as media types are.
+#[cfg(feature = "json")]
+fn is_json_content_type(content_type: &str) -> bool {
+    content_type.split(';').next().is_some_and(|media_type| {
+        media_type
+            .trim()
+            .eq_ignore_ascii_case(crate::headers::JSON_CONTENT_TYPE)
+    })
 }
 
 #[cfg(feature = "json")]
@@ -474,6 +487,44 @@ mod tests {
 
         let result: UrlQuery<EmptyParams> = UrlQuery::from_request_head(&head).await.unwrap();
         assert!(matches!(result, UrlQuery(_)));
+    }
+
+    #[cfg(feature = "json")]
+    #[cot::test]
+    async fn json_content_type_with_parameters() {
+        for content_type in [
+            "application/json; charset=utf-8",
+            "application/json;charset=UTF-8",
+            "Application/JSON",
+        ] {
+            let request = http::Request::builder()
+                .method(http::Method::POST)
+                .header(http::header::CONTENT_TYPE, content_type)
+                .body(Body::fixed(r#"{"hello":"world"}"#))
+                .unwrap();
+
+            let (head, body) = request.into_parts();
+            let Json(data): Json<serde_json::Value> = Json::from_request(&head, body)
+                .await
+                .unwrap_or_else(|err| panic!("`{content_type}` was rejected: {err}"));
+            assert_eq!(data, serde_json::json!({"hello": "world"}));
+        }
+    }
+
+    #[cfg(feature = "json")]
+    #[cot::test]
+    async fn json_similar_content_type_is_rejected() {
+        for content_type in ["application/jsonl", "application/json-seq", "text/json"] {
+            let request = http::Request::builder()
+                .method(http::Method::POST)
+                .header(http::header::CONTENT_TYPE, content_type)
+                .body(Body::fixed(r#"{"hello":"world"}"#))
+                .unwrap();
+
+            let (head, body) = request.into_parts();
+            let result = Json::<serde_json::Value>::from_request(&head, body).await;
+            assert!(result.is_err(), "`{content_type}` was accepted");
+        }
     }
 
     #[cfg(feature = "json")]
