@@ -1000,7 +1000,7 @@ impl Identifier {
 
     /// Returns the inner string of the identifier.
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub const fn as_str(&self) -> &'static str {
         self.0
     }
 }
@@ -1034,6 +1034,34 @@ impl Column {
     #[must_use]
     pub const fn new(name: Identifier) -> Self {
         Self { name }
+    }
+
+    /// Returns the name of the column in the database.
+    ///
+    /// Together with [`Model::COLUMNS`] this lets code that writes raw SQL
+    /// list a model's columns instead of repeating them by hand.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cot::db::{Auto, Model, model};
+    ///
+    /// #[model]
+    /// struct User {
+    ///     #[model(primary_key)]
+    ///     id: Auto<i32>,
+    ///     username: String,
+    /// }
+    ///
+    /// let names: Vec<&str> = User::COLUMNS
+    ///     .iter()
+    ///     .map(|column| column.name().as_str())
+    ///     .collect();
+    /// assert_eq!(names, ["id", "username"]);
+    /// ```
+    #[must_use]
+    pub const fn name(&self) -> Identifier {
+        self.name
     }
 }
 
@@ -3872,6 +3900,8 @@ mod tests {
     fn column() {
         let column = Column::new(Identifier::new("test"));
         assert_eq!(column.name.as_str(), "test");
+        assert_eq!(column.name(), Identifier::new("test"));
+        assert_eq!(column.name().as_str(), "test");
     }
 
     #[test]
