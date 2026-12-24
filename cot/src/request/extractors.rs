@@ -268,40 +268,43 @@ impl_into_cot_error!(StaticFilesGetError);
 impl FromRequestHead for StaticFiles {
     #[expect(clippy::unused_async_trait_impl)]
     async fn from_request_head(head: &RequestHead) -> cot::Result<Self> {
-        Ok(StaticFiles {
-            inner: head
-                .extensions
-                .get::<Arc<crate::static_files::StaticFiles>>()
-                .cloned()
-                .expect("StaticFilesMiddleware not enabled for the route/project"),
-        })
+        let inner = head
+            .extensions
+            .get::<Arc<crate::static_files::StaticFiles>>()
+            .cloned()
+            .ok_or_else(|| {
+                cot::Error::internal("StaticFilesMiddleware is not enabled for the route/project")
+            })?;
+
+        Ok(StaticFiles { inner })
     }
 }
 
 impl FromRequestHead for Session {
     #[expect(clippy::unused_async_trait_impl)]
     async fn from_request_head(head: &RequestHead) -> cot::Result<Self> {
-        Ok(Session::from_extensions(&head.extensions).clone())
+        head.extensions.get::<Session>().cloned().ok_or_else(|| {
+            cot::Error::internal(
+                "session is missing from the request. Add SessionMiddleware, and if using \
+                 AuthMiddleware, register SessionMiddleware after AuthMiddleware.",
+            )
+        })
     }
 }
 
 impl FromRequestHead for Auth {
     #[expect(clippy::unused_async_trait_impl)]
     async fn from_request_head(head: &RequestHead) -> cot::Result<Self> {
-        let auth = head
-            .extensions
-            .get::<Auth>()
-            .expect("AuthMiddleware not enabled for the route/project")
-            .clone();
-
-        Ok(auth)
+        head.extensions.get::<Auth>().cloned().ok_or_else(|| {
+            cot::Error::internal("AuthMiddleware is not enabled for the route/project")
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use cot_core::Method;
     use cot_core::html::Html;
+    use cot_core::{Method, StatusCode};
 
     use super::*;
     use crate::request::extractors::FromRequest;
@@ -326,6 +329,39 @@ mod tests {
         let urls: Urls = request.extract_from_head().await.unwrap();
 
         assert!(reverse!(urls, "test_route").is_ok());
+    }
+
+    #[cot::test]
+    async fn static_files_extraction_without_middleware() {
+        let mut request = TestRequestBuilder::get("/test/").build();
+
+        let error = request
+            .extract_from_head::<StaticFiles>()
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(error.to_string().contains("StaticFilesMiddleware"));
+    }
+
+    #[cot::test]
+    async fn session_extraction_without_middleware() {
+        let mut request = TestRequestBuilder::get("/test/").build();
+
+        let error = request.extract_from_head::<Session>().await.unwrap_err();
+
+        assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(error.to_string().contains("SessionMiddleware"));
+    }
+
+    #[cot::test]
+    async fn auth_extraction_without_middleware() {
+        let mut request = TestRequestBuilder::get("/test/").build();
+
+        let error = request.extract_from_head::<Auth>().await.unwrap_err();
+
+        assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(error.to_string().contains("AuthMiddleware"));
     }
 
     #[cot::test]
