@@ -147,7 +147,12 @@ impl<F: Form> FromRequest for RequestForm<F> {
 impl FromRequestHead for crate::db::Database {
     #[expect(clippy::unused_async_trait_impl)]
     async fn from_request_head(head: &RequestHead) -> cot::Result<Self> {
-        Ok(head.context().database().clone())
+        head.context().try_database().cloned().ok_or_else(|| {
+            cot::Error::internal(
+                "database is missing. Did you forget to add the database when configuring \
+                 cot::Project?",
+            )
+        })
     }
 }
 
@@ -411,6 +416,20 @@ mod tests {
 
         // check that we have a connection to the database
         extracted_db.close().await.unwrap();
+    }
+
+    #[cfg(feature = "db")]
+    #[cot::test]
+    async fn request_db_without_database() {
+        let mut request = TestRequestBuilder::get("/").build();
+
+        let error = request
+            .extract_from_head::<crate::db::Database>()
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(error.to_string().contains("database"));
     }
 
     #[cfg(feature = "cache")]
