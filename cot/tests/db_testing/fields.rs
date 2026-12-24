@@ -202,6 +202,44 @@ fn normalize_datetimes(data: &mut Vec<AllFieldsModel>) {
 }
 
 #[cot_macros::dbtest]
+async fn limited_string_multibyte_at_limit(db: &TestDatabase) {
+    #[derive(Debug, Clone)]
+    #[model]
+    struct LimitedStringModel {
+        #[model(primary_key)]
+        id: Auto<i32>,
+        name: LimitedString<5>,
+    }
+
+    const CREATE_LIMITED_STRING_MODEL: Operation = Operation::create_model()
+        .table_name(Identifier::new("cot__limited_string_model"))
+        .fields(&[
+            Field::new(Identifier::new("id"), <Auto<i32> as DatabaseField>::TYPE)
+                .primary_key()
+                .auto(),
+            Field::new(
+                Identifier::new("name"),
+                <LimitedString<5> as DatabaseField>::TYPE,
+            ),
+        ])
+        .build();
+
+    run_migrations!(db, CREATE_LIMITED_STRING_MODEL);
+
+    // 5 characters, 9 bytes in UTF-8: fits a `VARCHAR(5)` column.
+    let mut model = LimitedStringModel {
+        id: Auto::auto(),
+        name: LimitedString::new("żółty").unwrap(),
+    };
+    model.save(&**db).await.unwrap();
+
+    let models = LimitedStringModel::objects().all(&**db).await.unwrap();
+
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].name, "żółty");
+}
+
+#[cot_macros::dbtest]
 async fn password_hash_field(db: &TestDatabase) {
     #[derive(Debug, Clone)]
     #[model]

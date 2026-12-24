@@ -284,7 +284,7 @@ impl<const LEN: u32> AsFormField for LimitedString<LEN> {
     fn clean_value(field: &Self::Type) -> Result<Self, FormFieldValidationError> {
         let value = check_required(field)?;
 
-        if value.len() > LEN as usize {
+        if value.chars().count() > LEN as usize {
             return Err(FormFieldValidationError::maximum_length_exceeded(LEN));
         }
         Ok(LimitedString::new(value.to_owned()).expect("length has already been checked"))
@@ -1309,6 +1309,31 @@ mod tests {
         assert!(html.contains("placeholder=\"Enter text\""));
         assert!(html.contains("readonly"));
         assert!(html.contains("<datalist id=\"__test_datalist\"><option value=\"bar\"/><option value=\"baz\"/></datalist>"));
+    }
+
+    #[cot::test]
+    async fn limited_string_clean_value_counts_characters() {
+        let mut field = StringField::with_options(
+            FormFieldOptions::builder()
+                .id("test".to_owned())
+                .name("test".to_owned())
+                .required(true)
+                .build(),
+            StringFieldOptions::builder().build(),
+        );
+        // 5 characters, 9 bytes in UTF-8.
+        field
+            .set_value(FormFieldValue::new_text("żółty"))
+            .await
+            .unwrap();
+        let value = LimitedString::<5>::clean_value(&field).unwrap();
+        assert_eq!(value, "żółty");
+
+        field
+            .set_value(FormFieldValue::new_text("żółtyy"))
+            .await
+            .unwrap();
+        assert!(LimitedString::<5>::clean_value(&field).is_err());
     }
 
     #[cot::test]

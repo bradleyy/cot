@@ -3724,6 +3724,8 @@ impl<const LIMIT: u32> LimitedString<LIMIT> {
     /// # Errors
     ///
     /// Returns an error if the string is longer than the specified limit.
+    /// The length is counted in characters (Unicode scalar values), not
+    /// bytes.
     ///
     /// # Examples
     ///
@@ -3737,7 +3739,9 @@ impl<const LIMIT: u32> LimitedString<LIMIT> {
         value: impl Into<String>,
     ) -> std::result::Result<Self, NewLimitedStringError<LIMIT>> {
         let value = value.into();
-        let length = value.len();
+        // The limit is in characters, not bytes: that is what `VARCHAR(n)`
+        // counts in the supported databases.
+        let length = value.chars().count();
 
         if length > LIMIT as usize {
             return Err(NewLimitedStringError { length });
@@ -3879,6 +3883,17 @@ mod tests {
         let limited_string = LimitedString::<10>::new("short");
         assert!(limited_string.is_ok());
         assert_eq!(limited_string.unwrap(), "short");
+    }
+
+    #[test]
+    fn limited_string_new_counts_characters_not_bytes() {
+        // 5 characters, 9 bytes in UTF-8. `VARCHAR(5)` holds it.
+        let limited_string = LimitedString::<5>::new("żółty");
+        assert!(limited_string.is_ok());
+        assert_eq!(limited_string.unwrap(), "żółty");
+
+        let error = LimitedString::<5>::new("żółtyy").unwrap_err();
+        assert_eq!(error.to_string(), "string is too long (6 > 5)");
     }
 
     #[test]
