@@ -2134,7 +2134,9 @@ impl Database {
     ///
     /// # Panics
     ///
-    /// This method will panic if the database URL is not supported.
+    /// This method will panic if the database URL is not supported. The
+    /// supported URL schemes are `sqlite:`, `postgresql:` (or `postgres:`), and
+    /// `mysql:`, each available when the corresponding feature is enabled.
     ///
     /// # Examples
     ///
@@ -2158,8 +2160,9 @@ impl Database {
             });
         }
 
+        // Both spellings are in common use and the driver accepts either.
         #[cfg(feature = "postgres")]
-        if url.starts_with("postgresql:") {
+        if url.starts_with("postgresql:") || url.starts_with("postgres:") {
             let inner = DatabasePostgres::new(&url).await?;
             return Ok(Self {
                 inner: Arc::new(DatabaseImpl::Postgres(inner)),
@@ -3866,6 +3869,36 @@ mod tests {
     fn identifier() {
         let id = Identifier::new("test");
         assert_eq!(id.as_str(), "test");
+    }
+
+    #[cfg(feature = "postgres")]
+    #[cot::test]
+    #[cfg_attr(miri, ignore)]
+    async fn database_new_accepts_both_postgres_schemes() {
+        // The port cannot be parsed, so this fails while reading the URL,
+        // before any connection attempt. What matters is that the scheme is
+        // recognized: an unsupported scheme panics instead.
+        for url in [
+            "postgresql://localhost:notaport/db",
+            "postgres://localhost:notaport/db",
+        ] {
+            let result = Database::new(url).await;
+            assert!(result.is_err(), "`{url}` should fail to parse");
+        }
+    }
+
+    #[cfg(feature = "postgres")]
+    #[cot::test]
+    #[ignore = "Tests that use PostgreSQL are ignored by default"]
+    async fn database_new_connects_with_postgres_scheme() {
+        let url = std::env::var("POSTGRES_URL")
+            .unwrap_or_else(|_| crate::test::DEFAULT_POSTGRES_TEST_URL.to_string());
+        let url = url.replacen("postgresql://", "postgres://", 1);
+        assert!(url.starts_with("postgres://"));
+
+        let db = Database::new(format!("{url}/postgres")).await.unwrap();
+        db.raw("SELECT 1").await.unwrap();
+        db.close().await.unwrap();
     }
 
     #[test]
